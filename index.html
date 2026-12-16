@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bishkek AQI Forecast</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="styles.css?v=20260615-balance-layout" />
+  </head>
+  <body>
+    <main class="app-shell">
+      <aside class="sidebar" aria-label="Разделы приложения">
+        <div class="brand">
+          <span class="brand-mark">AQ</span>
+          <div>
+            <strong>Bishkek AQI</strong>
+            <p>обучение и прогноз</p>
+          </div>
+        </div>
+
+        <nav class="nav-list">
+          <button class="nav-item active" type="button" data-page="overview">Карта</button>
+          <button class="nav-item" type="button" data-page="data">Данные</button>
+          <button class="nav-item" type="button" data-page="report">Отчет</button>
+        </nav>
+
+        <div class="sidebar-note">
+          <span class="status-dot"></span>
+          <div>
+            <strong>Локальный запуск</strong>
+            <p>FastAPI, SQLite и модель STGAT-TCN</p>
+          </div>
+        </div>
+      </aside>
+
+      <section class="content">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">Система мониторинга качества воздуха</p>
+            <h1>Система анализа и прогнозирования AQI</h1>
+          </div>
+          <div class="server-status-card" id="serverStatusCard">
+            <div class="server-status-head">
+              <span class="server-status-dot" id="serverStatusDot"></span>
+              <strong>Сервер</strong>
+            </div>
+            <span id="serverStatusText">проверка...</span>
+            <code id="serverPingOutput">-</code>
+            <button class="link-button server-refresh" type="button" id="serverPingRefresh">обновить</button>
+          </div>
+        </header>
+
+        <section class="page active" id="overview">
+          <div class="section-heading">
+            <h2>Карта датчиков</h2>
+            <p>Нажмите на датчик на карте или отметьте его в списке. Выбранные станции используются для анализа периода, обучения и прогнозирования.</p>
+          </div>
+
+          <div class="map-layout">
+            <section class="panel map-panel" aria-label="Карта Бишкека с датчиками">
+              <div class="city-map" id="cityMap"></div>
+            </section>
+
+            <aside class="panel station-panel">
+              <div class="station-picker-head">
+                <div>
+                  <h3>Выбранные датчики</h3>
+                  <p class="muted" id="stationSummary">Выбрано: 0 из 6</p>
+                </div>
+                <button class="secondary-button" type="button" id="sortStations">Готово</button>
+              </div>
+
+              <div class="station-list" id="stationList"></div>
+            </aside>
+          </div>
+
+          <section class="panel period-panel">
+            <div>
+              <h2>Анализ доступного периода</h2>
+              <p class="muted period-intro">Выберите датчики.</p>
+            </div>
+
+            <div class="period-range">
+              <div>
+                <span>с</span>
+                <strong id="periodStart">—</strong>
+              </div>
+              <div>
+                <span>по</span>
+                <strong id="periodEnd">—</strong>
+              </div>
+            </div>
+
+            <div class="period-note">
+              <span>Минимальный период ограничивают:</span>
+              <strong id="limitedStations"></strong>
+            </div>
+
+            <div class="coverage-list">
+              <div><span>Всего датчиков</span><strong>7</strong></div>
+              <div><span>Выбрано сейчас</span><strong id="selectedStationCount">0</strong></div>
+              <div><span>Статус списка</span><strong id="stationSortStatus">черновик</strong></div>
+            </div>
+
+            <p class="muted selected-names" id="selectedStationNames">Пока ничего не выбрано.</p>
+
+            <div class="action-row">
+              <button class="primary-button" type="button" id="goToData">Перейти к загрузке данных</button>
+              <button class="primary-button" type="button" id="goToTraining">Перейти к обучению</button>
+              <button class="secondary-button" type="button" id="goToForecast">Перейти к прогнозированию</button>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="data">
+          <div class="section-heading">
+            <h2>Загрузка и проверка данных</h2>
+            <p>Загрузите CSV-файл с временными рядами, проверьте структуру колонок, полноту данных и готовность набора к обучению модели.</p>
+          </div>
+
+          <section class="panel data-upload-panel">
+            <div class="upload-card">
+              <div>
+                <h3>Входной CSV-файл</h3>
+                <p class="muted">Ожидается таблица с колонкой времени, данными AQI/PM2.5 по станциям и метеопризнаками. Проверка выполняется локально в браузере.</p>
+              </div>
+              <label class="file-drop">
+                <input type="file" id="dataCsvInput" accept=".csv,text/csv" />
+                <span>Выбрать CSV</span>
+                <small id="dataFileName">Файл не выбран</small>
+              </label>
+            </div>
+
+            <div class="data-status" id="dataValidationStatus">
+              <strong>Ожидание файла</strong>
+              <span>После выбора CSV здесь появится результат проверки.</span>
+            </div>
+          </section>
+
+          <section class="data-grid">
+            <article class="panel">
+              <h3>Сводка файла</h3>
+              <div class="data-summary-grid" id="dataSummaryGrid">
+                <div><span>Строки</span><strong>-</strong></div>
+                <div><span>Период</span><strong>-</strong></div>
+                <div><span>Колонки</span><strong>-</strong></div>
+                <div><span>Станции</span><strong>-</strong></div>
+              </div>
+            </article>
+
+            <article class="panel">
+              <h3>Найденные признаки</h3>
+              <div class="feature-chip-list" id="dataFeatureList">
+                <span class="feature-chip muted-chip">Файл еще не загружен</span>
+              </div>
+            </article>
+          </section>
+
+          <section class="panel">
+            <div class="training-output-head">
+              <div>
+                <h3>Проверка структуры CSV</h3>
+                <p class="muted">Система проверяет обязательные поля и типовые проблемы перед обучением.</p>
+              </div>
+            </div>
+            <div class="data-check-list" id="dataCheckList"></div>
+          </section>
+
+          <section class="panel">
+            <div class="training-output-head">
+              <div>
+                <h3>Сопоставление колонок</h3>
+                <p class="muted">Автоматически найденные роли колонок. Позже здесь можно добавить ручную настройку соответствий.</p>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table class="data-mapping-table" id="dataMappingTable">
+                <thead>
+                  <tr>
+                    <th>Назначение</th>
+                    <th>Колонки CSV</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td colspan="3">Загрузите CSV для анализа структуры.</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel">
+            <div class="action-row">
+              <button class="primary-button" type="button" id="useDataFile" disabled>Использовать для обучения</button>
+              <button class="secondary-button" type="button" id="dataGoToTraining">Перейти к обучению</button>
+              <span class="muted" id="dataUseStatus">Файл пока не выбран.</span>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="training">
+          <div class="section-heading">
+            <h2>Настройка обучения</h2>
+            <p>Параметры формируют запрос к серверному модулю STGAT+TCN и используются для запуска обучения модели.</p>
+          </div>
+
+          <section class="panel context-panel">
+            <span>Группа датчиков для обучения</span>
+            <strong id="trainingGroupSummary">Датчики не выбраны</strong>
+            <p class="muted">Группа формируется на странице с картой.</p>
+          </section>
+
+          <form class="panel training-form" id="trainForm">
+            <section class="training-block">
+              <h3>Модель</h3>
+              <div class="model-fixed-card">
+                <strong>STGAT + TCN</strong>
+                <span>GATv2 по графу станций + causal TCN по временной истории</span>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Описание эксперимента</h3>
+              <div class="field-row">
+                <label>
+                  Название модели
+                  <input type="text" name="modelName" placeholder="Например: AG all features 20 epochs" />
+                </label>
+                <label>
+                  Краткое описание
+                  <input type="text" name="modelDescription" placeholder="Цель запуска, особенности параметров или признаков" />
+                </label>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Рабочий период</h3>
+              <div class="field-row">
+                <label>
+                  Начало периода
+                  <input type="date" name="periodStart" id="periodStartInput" />
+                </label>
+                <label>
+                  Конец периода
+                  <input type="date" name="periodEnd" id="periodEndInput" />
+                </label>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Окно данных и разделение</h3>
+              <div class="params-grid">
+                <label>
+                  Train, %
+                  <input type="number" name="trainPercent" id="trainPercent" value="85" min="1" max="99" />
+                </label>
+                <label>
+                  Test, %
+                  <input type="number" id="testPercentValue" value="15" disabled />
+                </label>
+                <label>
+                  SEQ_LEN
+                  <input type="number" name="seqLen" value="16" min="1" />
+                </label>
+                <label>
+                  PRED_HORIZON
+                  <input type="number" name="predHorizon" value="4" min="1" />
+                </label>
+                <label>
+                  Шаг данных, часов
+                  <input type="number" name="timeStepHours" value="3" min="1" />
+                </label>
+                <label>
+                  Batch size
+                  <input type="number" name="batchSize" value="32" min="1" />
+                </label>
+              </div>
+
+              <div class="calculated-periods">
+                <div>
+                  <span>Предварительный период Train</span>
+                  <strong id="trainPeriodPreview">—</strong>
+                </div>
+                <div>
+                  <span>Предварительный период Test</span>
+                  <strong id="testPeriodPreview">—</strong>
+                </div>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Архитектура STGAT+TCN</h3>
+              <div class="params-grid">
+                <label>
+                  GAT hidden
+                  <input type="number" name="gatHidden" value="64" min="1" />
+                </label>
+                <label>
+                  GAT heads
+                  <input type="number" name="gatHeads" value="2" min="1" />
+                </label>
+                <label>
+                  GAT dropout
+                  <input type="number" name="gatDropout" value="0.30" min="0" max="1" step="0.05" />
+                </label>
+                <label>
+                  TCN hidden
+                  <input type="number" name="tcnHidden" value="64" min="1" />
+                </label>
+                <label>
+                  TCN kernel
+                  <input type="number" name="tcnKernel" value="5" min="2" />
+                </label>
+                <label>
+                  Dropout
+                  <input type="number" name="dropout" value="0.30" min="0" max="1" step="0.05" />
+                </label>
+                <label class="check-row training-toggle">
+                  <input type="checkbox" name="useWeightedGraph" value="1" checked />
+                  Взвешенный граф
+                </label>
+                <label>
+                  Distance threshold, км
+                  <input type="number" name="distanceThresholdKm" value="50" min="1" />
+                </label>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Оптимизация и остановка</h3>
+              <div class="params-grid">
+                <label>
+                  Epochs
+                  <input type="number" name="epochs" value="80" min="1" />
+                </label>
+                <label>
+                  Learning rate
+                  <input type="number" name="learningRate" value="0.0005" min="0" step="0.0001" />
+                </label>
+                <label>
+                  Weight decay
+                  <input type="number" name="weightDecay" value="0.0005" min="0" step="0.0001" />
+                </label>
+                <label>
+                  Min LR
+                  <input type="number" name="minLr" value="0.000001" min="0" step="0.000001" />
+                </label>
+                <label>
+                  Patience loss
+                  <input type="number" name="patienceLoss" value="25" min="1" />
+                </label>
+                <label>
+                  Min delta
+                  <input type="number" name="minDelta" value="0.0001" min="0" step="0.0001" />
+                </label>
+                <label>
+                  F1 check every
+                  <input type="number" name="f1CheckEvery" value="1" min="1" />
+                </label>
+                <label>
+                  Grad clip
+                  <input type="number" name="gradClip" value="1.0" min="0" step="0.1" />
+                </label>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Балансировка классов</h3>
+              <div class="params-grid">
+                <label>
+                  Loss
+                  <select name="lossFunction">
+                    <option value="focal">FocalLoss</option>
+                    <option value="cross_entropy">CrossEntropyLoss</option>
+                  </select>
+                </label>
+                <label>
+                  Focal gamma
+                  <input type="number" name="focalGamma" value="1.5" min="0" step="0.1" />
+                </label>
+                <label>
+                  Weight mode
+                  <select name="classWeightMode">
+                    <option value="effective">effective</option>
+                    <option value="sqrt">sqrt</option>
+                    <option value="inverse">inverse</option>
+                  </select>
+                </label>
+                <label>
+                  Max class weight
+                  <input type="number" name="maxClassWeight" value="6" min="1" />
+                </label>
+                <label>
+                  Class 0 multiplier
+                  <input type="number" name="classMultiplier0" value="1.0" min="0" step="0.1" />
+                </label>
+                <label>
+                  Class 1 multiplier
+                  <input type="number" name="classMultiplier1" value="1.0" min="0" step="0.1" />
+                </label>
+                <label>
+                  Class 2 multiplier
+                  <input type="number" name="classMultiplier2" value="1.5" min="0" step="0.1" />
+                </label>
+                <label>
+                  Class 3 multiplier
+                  <input type="number" name="classMultiplier3" value="1.2" min="0" step="0.1" />
+                </label>
+              </div>
+            </section>
+
+            <section class="training-block">
+              <h3>Входные признаки</h3>
+              <div class="feature-grid">
+                <label class="check-row"><input type="checkbox" name="features" value="AQI" checked /> AQI</label>
+                <label class="check-row"><input type="checkbox" name="features" value="PM" checked /> PM</label>
+                <label class="check-row"><input type="checkbox" name="features" value="PM_DELTA" checked /> PM delta</label>
+                <label class="check-row"><input type="checkbox" name="features" value="AQI_DELTA" checked /> AQI delta</label>
+                <label class="check-row"><input type="checkbox" name="features" value="temp" checked /> Температура</label>
+                <label class="check-row"><input type="checkbox" name="features" value="humidity" checked /> Влажность</label>
+                <label class="check-row"><input type="checkbox" name="features" value="pressure" checked /> Давление</label>
+                <label class="check-row"><input type="checkbox" name="features" value="wind_speed" checked /> Скорость ветра</label>
+                <label class="check-row"><input type="checkbox" name="features" value="dew_point" checked /> Dew point</label>
+                <label class="check-row"><input type="checkbox" name="features" value="osad" checked /> Осадки</label>
+                <label class="check-row"><input type="checkbox" name="features" value="total_coal" checked /> Уголь</label>
+                <label class="check-row"><input type="checkbox" name="features" value="is_heating" checked /> Отопление</label>
+              </div>
+            </section>
+
+            <input type="hidden" name="trainStart" id="trainStartHidden" />
+            <input type="hidden" name="trainEnd" id="trainEndHidden" />
+            <input type="hidden" name="testStart" id="testStartHidden" />
+            <input type="hidden" name="testEnd" id="testEndHidden" />
+
+            <button class="primary-button compact" type="submit">Запустить обучение</button>
+          </form>
+
+          <section class="panel training-output-panel" id="classBalancePanel">
+            <div class="training-output-head">
+              <div>
+                <h3>Балансировка классов</h3>
+                <p class="muted">Первый выбранный датчик отображается сразу, остальные открываются по ссылке.</p>
+              </div>
+              <button class="link-button" type="button" id="toggleBalanceCharts">Показать остальные датчики ↓</button>
+            </div>
+            <div class="chart-card" id="primaryBalanceChart"></div>
+            <div class="extra-chart-grid" id="extraBalanceCharts" hidden></div>
+          </section>
+
+          <section class="panel training-output-panel" id="trainingRunPanel" hidden>
+            <div class="training-output-head">
+              <div>
+                <h3>Процесс обучения</h3>
+                <p class="muted">Статус серверной задачи обучения, события выполнения и прогресс расчёта.</p>
+              </div>
+              <span class="run-status" id="trainingRunStatus">ожидание</span>
+            </div>
+            <div class="progress-track"><span id="trainingProgressBar"></span></div>
+            <pre class="training-log" id="trainingLog"></pre>
+          </section>
+
+          <section class="panel training-output-panel" id="trainingResultsPanel" hidden>
+            <h3>Результаты обучения</h3>
+            <div class="training-metrics-grid" id="trainingMetricsGrid"></div>
+            <div class="chart-card" id="trainingCurvesChart"></div>
+          </section>
+
+          <section class="panel training-output-panel" id="testResultsPanel" hidden>
+            <h3>Результаты на тестовой выборке</h3>
+            <div class="training-metrics-grid" id="testMetricsGrid"></div>
+            <pre class="training-log" id="testReportText"></pre>
+            <div class="test-chart-grid">
+              <div class="chart-card" id="confusionMatrixChart"></div>
+              <div class="chart-card" id="stationMetricsChart"></div>
+              <div class="chart-card" id="classDistributionChart"></div>
+              <div class="chart-card" id="predictionCompareChart"></div>
+            </div>
+            <div class="action-row">
+              <button class="primary-button" type="button" id="saveModelAndForecast">Перейти к прогнозу</button>
+              <button class="link-button" type="button" id="trainingBackToMap">Вернуться на карту</button>
+            </div>
+            <p class="muted" id="modelSaveStatus"></p>
+          </section>
+        </section>
+
+        <section class="page" id="forecast">
+          <div class="section-heading">
+            <h2>Прогнозирование</h2>
+            <p>Выберите сохраненную обученную модель для текущей группы датчиков и задайте параметры прогноза.</p>
+          </div>
+
+          <section class="panel context-panel">
+            <span>Группа датчиков для прогнозирования</span>
+            <strong id="forecastGroupSummary">Датчики не выбраны</strong>
+            <p class="muted">Прогноз строится только для группы, выбранной на карте. Модель использует предыдущее историческое окно, а не данные за сам момент прогноза.</p>
+          </section>
+
+          <form class="panel forecast-form" id="forecastForm">
+            <section class="training-block">
+              <h3>Сохраненные модели</h3>
+              <div class="empty-state" id="forecastModelsEmpty" hidden>
+                <p>Увы, сохраненных обученных моделей для этой группы нет.</p>
+                <button class="primary-button compact" type="button" id="forecastToTraining">Перейти к обучению</button>
+              </div>
+              <div class="model-list" id="forecastModelList"></div>
+            </section>
+
+            <section class="training-block" id="forecastControls">
+              <h3>Параметры прогноза</h3>
+              <div class="forecast-mode-grid">
+                <label class="forecast-mode-card">
+                  <input type="radio" name="forecastDateMode" value="latest" checked />
+                  <span>
+                    <strong>Последняя доступная дата</strong>
+                    <small>Система берет последнее полное окно истории и строит следующий прогноз.</small>
+                  </span>
+                </label>
+                <label class="forecast-mode-card">
+                  <input type="radio" name="forecastDateMode" value="selected" />
+                  <span>
+                    <strong>Выбранная дата</strong>
+                    <small>Пользователь задает дату, а система проверяет наличие истории.</small>
+                  </span>
+                </label>
+                <label class="forecast-mode-card">
+                  <input type="radio" name="forecastDateMode" value="test" />
+                  <span>
+                    <strong>Дата из test</strong>
+                    <small>Ретроспективная проверка на отложенной части данных.</small>
+                  </span>
+                </label>
+              </div>
+              <div class="params-grid compact-grid">
+                <label>
+                  Горизонт
+                  <select name="forecastHorizon" disabled></select>
+                </label>
+                <label>
+                  Глубина истории
+                  <select name="historyDepth" disabled></select>
+                </label>
+                <label>
+                  Дата прогноза
+                  <input type="datetime-local" name="forecastStart" id="forecastStartInput" />
+                </label>
+              </div>
+              <div class="forecast-check" id="forecastDataAvailability">Выберите модель и дату, чтобы проверить доступность данных.</div>
+            </section>
+
+            <button class="primary-button compact" type="submit" id="forecastSubmit">Построить прогноз</button>
+          </form>
+
+          <section class="panel forecast-results-panel" id="forecastResultsPanel" hidden>
+            <div class="training-output-head">
+              <div>
+                <h3>Результат прогноза</h3>
+                <p class="muted" id="forecastResultMeta">Прогноз еще не построен.</p>
+              </div>
+              <span class="run-status">AQI classes</span>
+            </div>
+            <div class="forecast-map" id="forecastSensorMap"></div>
+            <div class="forecast-table-wrap">
+              <table class="forecast-table" id="forecastResultTable"></table>
+            </div>
+            <div class="forecast-chart-grid">
+              <div class="chart-card" id="forecastClassChart"></div>
+              <div class="chart-card" id="forecastProbabilityChart"></div>
+            </div>
+          </section>
+        </section>
+
+        <section class="page" id="report">
+          <div class="section-heading">
+            <h2>Журнал отчетов</h2>
+            <p>Здесь сохраняются результаты обучения и прогнозирования: параметры запуска, метрики, графики, таблицы и JSON-паспорт результата.</p>
+          </div>
+
+          <section class="panel report-toolbar">
+            <div class="segmented-control" role="tablist" aria-label="Тип отчета">
+              <button class="segment active" type="button" data-report-kind="training">Обучение</button>
+              <button class="segment" type="button" data-report-kind="forecast">Прогнозы</button>
+            </div>
+            <button class="secondary-button compact" type="button" id="refreshReports">Обновить</button>
+          </section>
+
+          <section class="report-layout">
+            <aside class="panel report-list-panel">
+              <div class="training-output-head">
+                <div>
+                  <h3 id="reportListTitle">Отчеты обучения</h3>
+                  <p class="muted" id="reportListHint">Последние обученные модели отображаются сверху.</p>
+                </div>
+              </div>
+              <div class="empty-state" id="reportsEmpty" hidden>
+                <p>Сохраненных отчетов пока нет.</p>
+              </div>
+              <div class="report-list" id="reportList"></div>
+            </aside>
+
+            <section class="panel report-detail-panel" id="reportDetail">
+              <div class="empty-state">
+                <p>Выберите отчет из списка, чтобы открыть метрики, графики и JSON-паспорт.</p>
+              </div>
+            </section>
+          </section>
+        </section>
+      </section>
+    </main>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        (() => {
+          const localApiOrigin = "http://127.0.0.1:8000";
+          const isStaticLocalClient =
+            window.location.protocol === "file:" ||
+            ["5500", "5501", "5173"].includes(window.location.port);
+
+          window.AQI_API_BASE_URL = isStaticLocalClient
+            ? `${localApiOrigin}/api`
+            : new URL("api", window.location.href).toString().replace(/\/$/, "");
+
+          window.AQI_PING_URL = isStaticLocalClient
+            ? `${localApiOrigin}/ping`
+            : new URL("ping", window.location.href).toString().replace(/\/$/, "");
+        })();
+    </script>
+    <script src="app.js?v=20260615-forecast-button"></script>
+  </body>
+</html>

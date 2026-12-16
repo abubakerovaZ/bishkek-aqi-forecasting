@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.env
+.venv/
+.idea/
+
+server/app/storage/uploads/
+server/app/storage/artifacts/forecasts/
+server/app/storage/database/*.sqlite3
+server/app/storage/artifacts/models/*
+server/app/storage/artifacts/scalers/*
+server/app/storage/artifacts/reports/*
+server/app/storage/artifacts/configs/*
